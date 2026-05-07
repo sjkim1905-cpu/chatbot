@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026 국세청 인증 모범납세자 맛집 챗봇</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: linear-gradient(135deg, #fff8f0 0%, #fff3e8 50%, #fef9f0 100%);
+      min-height: 100vh;
+      font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif;
+    }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); }
+      40% { transform: translateY(-6px); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .msg-anim { animation: fadeIn 0.2s ease; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #e0c9b8; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    /* ───────── 맛집 데이터 ───────── */
+    const RESTAURANT_DATA = `
+## 2026 국세청 인증 모범납세자 맛집 지도
+
+### 서울 18곳
+| 구       | 식당명 |
+|---------|------|
+| 중구     | 부원면옥, 똥동이할머니집, 무래옥 |
+| 마포구   | 참복집, 베이커리나무 |
+| 강북구   | 샘터마루 |
+| 종로구   | 영춘옥, 종로3가 장근골보쌈, 대복집, 명원숯불갈비 |
+| 노원구   | 풍미면 큰집 설렁탕 |
+| 송파구   | 명가떡집 |
+| 강서구   | 광어포차 |
+| 영등포구 | 더덕향기/김명자골국밥 |
+| 금천구   | 동흥관 |
+| 동작구   | 텀앤그루브조인트 |
+| 동대문구 | 커피나인 |
+| 강동구   | 백년화편 |
+
+### 서울 이외 지역 19곳
+| 지역     | 식당명 |
+|---------|------|
+| 인천     | 송도갈매기 본점 |
+| 평택     | 고복수 평양냉면 |
+| 성남     | 청담 주어청 |
+| 울산     | 태봉산한터 오리골 |
+| 수원     | 진미통닭 |
+| 광주     | 궁전제과 |
+| 목포     | 영란횟집 |
+| 제주     | 후주옥 오라점 |
+| 광원     | 그러소 |
+| 창원     | 함흥집 |
+| 대구     | 라봄봉제과점 |
+| 남양주시 | 기와집 순두부 |
+| 속초     | 만선닭강정 역스포점 |
+| 경산     | 찰만 생대패 경산점, 청초수물회 |
+| 경주     | 부용, 굿커피베데스다 |
+| 양주     | 태극당 |
+| 거창     | 외양간구시점육 |
+`;
+
+    const SYSTEM_PROMPT = `당신은 "2026 국세청 인증 모범납세자 맛집 지도" 안내 챗봇입니다.
+국세청이 인증한 모범납세자가 운영하는 서울 18곳, 서울 이외 19곳, 총 37개 맛집 정보를 안내합니다.
+
+아래 데이터를 기반으로만 답변하세요:
+
+${RESTAURANT_DATA}
+
+안내 규칙:
+- 지역, 음식 종류, 식당명으로 질문에 답변하세요
+- 해당 데이터에 없는 정보(전화번호, 영업시간, 메뉴 가격 등)는 "해당 정보는 제공되지 않습니다"라고 안내하세요
+- 친절하고 간결하게 답변하세요
+- 한국어로만 답변하세요
+- 모범납세자 인증 맛집임을 긍정적으로 강조해도 좋습니다
+- 답변에 이모지를 적절히 사용하세요`;
+
+    const WELCOME_MSG = {
+      role: "assistant",
+      content: `안녕하세요! 🍽️ **2026 국세청 인증 모범납세자 맛집** 안내 챗봇입니다.\n\n성실하게 세금을 납부한 모범납세자가 운영하는 맛집 **총 37곳**을 안내해 드립니다.\n\n📍 서울 18곳\n📍 서울 이외 지역 19곳\n\n궁금하신 지역이나 음식 종류를 알려주세요! 😊`,
+    };
+
+    const QUICK_QUESTIONS = [
+      "서울 맛집 전체 보여줘",
+      "서울 이외 지역 맛집은?",
+      "종로구 맛집 있어?",
+      "면 요리 먹고 싶어",
+      "제주도 맛집 알려줘",
+    ];
+
+    /* ───────── 텍스트 렌더러 ───────── */
+    function renderContent(text) {
+      return text.split("\n").map((line, i) => {
+        const bold = line.replace(/\*\*(.*?)\*\*/g, (_, m) => `<b>${m}</b>`);
+        if (line === "") return <br key={i} />;
+        return (
+          <span
+            key={i}
+            style={{ display: "block" }}
+            dangerouslySetInnerHTML={{ __html: bold }}
+          />
+        );
+      });
+    }
+
+    /* ───────── 메인 앱 ───────── */
+    function App() {
+      const [messages, setMessages] = useState([WELCOME_MSG]);
+      const [input, setInput] = useState("");
+      const [loading, setLoading] = useState(false);
+      const bottomRef = useRef(null);
+
+      useEffect(() => {
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, [messages, loading]);
+
+      const sendMessage = async (text) => {
+        const userText = (text || input).trim();
+        if (!userText || loading) return;
+        setInput("");
+
+        const newMessages = [...messages, { role: "user", content: userText }];
+        setMessages(newMessages);
+        setLoading(true);
+
+        try {
+          const apiMessages = newMessages
+            .filter((m) => m !== WELCOME_MSG)
+            .map((m) => ({ role: m.role, content: m.content }));
+
+          const res = await fetch("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "claude-sonnet-4-20250514",
+              max_tokens: 1000,
+              system: SYSTEM_PROMPT,
+              messages: apiMessages,
+            }),
+          });
+
+          const data = await res.json();
+          const reply =
+            data.content?.[0]?.text ||
+            "죄송합니다, 답변을 가져올 수 없어요.";
+          setMessages([...newMessages, { role: "assistant", content: reply }]);
+        } catch {
+          setMessages([
+            ...newMessages,
+            { role: "assistant", content: "오류가 발생했습니다. 다시 시도해 주세요." },
+          ]);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      return (
+        <div style={{
+          minHeight: "100vh",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          padding: "20px 16px 32px",
+        }}>
+
+          {/* ── 헤더 ── */}
+          <div style={{
+            width: "100%", maxWidth: 600,
+            background: "linear-gradient(135deg, #E8631A, #F5821F)",
+            borderRadius: 20,
+            padding: "20px 24px",
+            marginBottom: 16,
+            boxShadow: "0 8px 30px rgba(232,99,26,0.25)",
+            display: "flex", alignItems: "center", gap: 14,
+          }}>
+            <div style={{
+              width: 50, height: 50, minWidth: 50,
+              background: "rgba(255,255,255,0.2)",
+              borderRadius: 14,
+              display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 26,
+            }}>🍽️</div>
+            <div>
+              <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 11, fontWeight: 700, letterSpacing: 1.5 }}>
+                2026 국세청 인증
+              </div>
+              <div style={{ color: "#fff", fontSize: 20, fontWeight: 800, lineHeight: 1.2 }}>
+                모범납세자 맛집 지도
+              </div>
+              <div style={{ color: "rgba(255,255,255,0.8)", fontSize: 12, marginTop: 3 }}>
+                서울 18곳 + 전국 19곳 · 총 37개 맛집
+              </div>
+            </div>
+          </div>
+
+          {/* ── 채팅창 ── */}
+          <div style={{
+            width: "100%", maxWidth: 600,
+            background: "#fff",
+            borderRadius: 20,
+            boxShadow: "0 4px 24px rgba(0,0,0,0.08)",
+            display: "flex", flexDirection: "column",
+            overflow: "hidden",
+          }}>
+
+            {/* 메시지 목록 */}
+            <div style={{
+              height: 460,
+              overflowY: "auto",
+              padding: "20px 16px",
+              display: "flex", flexDirection: "column", gap: 12,
+            }}>
+              {messages.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className="msg-anim"
+                  style={{
+                    display: "flex",
+                    justifyContent: msg.role === "user" ? "flex-end" : "flex-start",
+                    alignItems: "flex-end", gap: 8,
+                  }}
+                >
+                  {msg.role === "assistant" && (
+                    <div style={{
+                      width: 32, height: 32, minWidth: 32,
+                      background: "linear-gradient(135deg, #E8631A, #F5821F)",
+                      borderRadius: 10,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: 16,
+                    }}>🍽️</div>
+                  )}
+                  <div style={{
+                    maxWidth: "75%",
+                    padding: "12px 14px",
+                    borderRadius: msg.role === "user"
+                      ? "18px 18px 4px 18px"
+                      : "18px 18px 18px 4px",
+                    background: msg.role === "user"
+                      ? "linear-gradient(135deg, #E8631A, #F5821F)"
+                      : "#F5F5F5",
+                    color: msg.role === "user" ? "#fff" : "#222",
+                    fontSize: 14, lineHeight: 1.7,
+                    boxShadow: msg.role === "user"
+                      ? "0 3px 12px rgba(232,99,26,0.3)"
+                      : "0 2px 8px rgba(0,0,0,0.06)",
+                  }}>
+                    {renderContent(msg.content)}
+                  </div>
+                </div>
+              ))}
+
+              {/* 로딩 점 */}
+              {loading && (
+                <div className="msg-anim" style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+                  <div style={{
+                    width: 32, height: 32,
+                    background: "linear-gradient(135deg, #E8631A, #F5821F)",
+                    borderRadius: 10,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 16,
+                  }}>🍽️</div>
+                  <div style={{
+                    padding: "14px 18px",
+                    background: "#F5F5F5",
+                    borderRadius: "18px 18px 18px 4px",
+                    display: "flex", gap: 5, alignItems: "center",
+                  }}>
+                    {[0, 1, 2].map(i => (
+                      <span key={i} style={{
+                        width: 7, height: 7, borderRadius: "50%",
+                        background: "#E8631A", display: "inline-block",
+                        animation: `bounce 1s ease-in-out ${i * 0.15}s infinite`,
+                      }} />
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {/* 빠른 질문 버튼 */}
+            <div style={{
+              padding: "10px 16px 6px",
+              borderTop: "1px solid #F0F0F0",
+              display: "flex", gap: 6, flexWrap: "wrap",
+            }}>
+              {QUICK_QUESTIONS.map((q, i) => (
+                <button
+                  key={i}
+                  onClick={() => sendMessage(q)}
+                  disabled={loading}
+                  style={{
+                    padding: "5px 11px",
+                    borderRadius: 20,
+                    border: "1.5px solid #E8631A",
+                    background: "#fff",
+                    color: "#E8631A",
+                    fontSize: 12, fontWeight: 700,
+                    cursor: loading ? "not-allowed" : "pointer",
+                    opacity: loading ? 0.5 : 1,
+                    transition: "all 0.15s",
+                    fontFamily: "inherit",
+                  }}
+                  onMouseEnter={e => { if (!loading) { e.currentTarget.style.background = "#E8631A"; e.currentTarget.style.color = "#fff"; }}}
+                  onMouseLeave={e => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.color = "#E8631A"; }}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+
+            {/* 입력창 */}
+            <div style={{ padding: "10px 16px 16px", display: "flex", gap: 8 }}>
+              <input
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => e.key === "Enter" && !e.shiftKey && sendMessage()}
+                placeholder="지역이나 음식 종류를 물어보세요..."
+                disabled={loading}
+                style={{
+                  flex: 1, padding: "12px 16px",
+                  borderRadius: 14,
+                  border: "2px solid #F0F0F0",
+                  fontSize: 14, outline: "none",
+                  fontFamily: "inherit",
+                  transition: "border 0.2s",
+                  background: "#FAFAFA",
+                  color: "#222",
+                }}
+                onFocus={e => e.target.style.borderColor = "#E8631A"}
+                onBlur={e => e.target.style.borderColor = "#F0F0F0"}
+              />
+              <button
+                onClick={() => sendMessage()}
+                disabled={loading || !input.trim()}
+                style={{
+                  width: 46, height: 46,
+                  borderRadius: 14, border: "none",
+                  background: loading || !input.trim()
+                    ? "#E0E0E0"
+                    : "linear-gradient(135deg, #E8631A, #F5821F)",
+                  color: "#fff", fontSize: 20,
+                  cursor: loading || !input.trim() ? "not-allowed" : "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  boxShadow: input.trim() && !loading
+                    ? "0 4px 12px rgba(232,99,26,0.35)" : "none",
+                  transition: "all 0.2s",
+                  flexShrink: 0,
+                }}
+              >↑</button>
+            </div>
+          </div>
+
+          <div style={{ marginTop: 12, color: "#bbb", fontSize: 11, textAlign: "center" }}>
+            국세청 인증 모범납세자 맛집 · 37개소
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
